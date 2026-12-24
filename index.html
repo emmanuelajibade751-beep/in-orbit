@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#030409">
+<title>03 · In Orbit</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#030409;color:#fff6e8;font-family:ui-monospace,monospace}
+main{position:fixed;inset:0;display:grid;place-content:center;padding:20px;text-align:center;background:radial-gradient(ellipse at 63% 36%,#0d1a2c,transparent 56%),radial-gradient(ellipse at 32% 65%,#120e1b,transparent 50%)}
+#stars{position:absolute;inset:0;width:100%;height:100%}
+section{position:relative;width:min(82vw,320px);display:grid;justify-items:center;gap:18px}
+#halo{width:132px;height:132px;position:relative;display:grid;place-items:center;transform:rotate(-23deg)}
+#halo:before{content:"";border:1px solid #ffecd055;height:33%;width:99%;border-radius:50%;position:absolute}
+#halo:after{content:"";width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 69% 68%,#050815 10%,#0b1324 57%,#607994 76%,#e9e3c9 79%);box-shadow:-2px -2px 22px #9bbaff24}
+#arc{position:absolute;inset:0;border:1.5px solid transparent;border-bottom-color:#f0dab3aa;border-radius:50%;height:35%;margin:auto;z-index:1}
+#arc i{position:absolute;inset:0;animation:travel 3.6s linear infinite}
+#arc i:before{content:"";position:absolute;left:0;top:50%;margin:-3px;width:7px;height:7px;background:#ffe0bf;border-radius:50%;box-shadow:0 0 16px #ffc892}
+@keyframes travel{from{transform:scaleY(.35) rotate(0) scaleY(2.85)}to{transform:scaleY(.35) rotate(1turn) scaleY(2.85)}}
+@media(prefers-reduced-motion:reduce){#arc i{animation:none}}
+#introline{margin:0;font-size:12px;letter-spacing:.18em;line-height:1.6}
+#introline.message{font:17px/1.5 system-ui;letter-spacing:0;text-wrap:balance}
+#rail{width:144px;height:2px;background:#fff2}
+#bar{background:#ffe6c4;width:100%;height:100%;transform:scaleX(0);transform-origin:left center;transition:transform .24s}
+button{background:#fffaef;color:#14161b;font:500 15px system-ui;border:0;border-radius:28px;padding:13px 22px;cursor:pointer}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<main><canvas id="stars" aria-hidden="true"></canvas><section>
+<div id="halo" aria-hidden="true"><div id="arc"><i></i></div></div>
+<p id="introline" role="status">IN ORBIT</p>
+<div id="rail"><div id="bar"></div></div>
+<button id="retry" hidden>Try again</button>
+<noscript>Open the link in a browser with JavaScript enabled.</noscript>
+</section></main>
+<script>
+(()=>{
+ 'use strict';
+ const sky=document.getElementById('stars'),ctx=sky.getContext('2d');
+ function draw(){
+   const d=Math.min(2,devicePixelRatio||1),w=sky.width=innerWidth*d,h=sky.height=innerHeight*d;
+   let seed=1303;
+   const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+   for(let i=0;i<Math.min(2000,w*h/1900);i++){
+     ctx.fillStyle='rgba(235,242,255,'+(.08+.64*r())+')';
+     ctx.beginPath();ctx.arc(w*r(),h*r(),(.22+.59*r())*d,0,Math.PI*2);ctx.fill()
+   }
+ }
+ draw();
+ window.addEventListener('resize',draw);
+ window.addEventListener('hashchange',()=>location.reload());
+ const msg=document.getElementById('introline'),bar=document.getElementById('bar'),rail=document.getElementById('rail'),retry=document.getElementById('retry');
+ retry.onclick=()=>location.reload();
+ function explain(text,again=false){msg.className='message';msg.textContent=text;retry.hidden=!again;rail.hidden=true}
+ const packs=[["269d8fb530337458122755.bin",1129525],["fe1770d9857a96ab0842f0.bin",4811417],["3a4d647cce9012decd08f5.bin",4811553],["eb39cfb5a0ef73f61477aa.bin",4811159],["900d4406ca7342c37f75ca.bin",4812925]];
+ const total=packs.reduce((a,item)=>a+item[1],0),progress=packs.map(()=>0);
+ function update(i,len){
+   progress[i]=Math.min(len,packs[i][1]);
+   const ratio=progress.reduce((a,b)=>a+b,0)/total;
+   bar.style.transform='scaleX('+ratio+')';
+   const text='IN ORBIT · '+Math.min(99,Math.floor(100*ratio))+'%';
+   if(msg.textContent!==text)msg.textContent=text
+ }
+ async function get(i){
+   const [file,expected]=packs[i];
+   for(let attempt=0;attempt<3;attempt++){
+     let cancel,timer;
+     try{
+       cancel=new AbortController();
+       const arm=()=>{clearTimeout(timer);timer=setTimeout(()=>cancel.abort(),28000)};
+       arm();
+       const res=await fetch(file,{credentials:'omit',referrerPolicy:'no-referrer',signal:cancel.signal,cache:attempt?'reload':'default'});
+       if(!res.ok)throw Error('request');
+       if(!res.body||!res.body.getReader){
+         const buf=new Uint8Array(await res.arrayBuffer());if(buf.length!==expected)throw Error('incomplete');update(i,expected);return buf
+       }
+       const reader=res.body.getReader(),bytes=new Uint8Array(expected);
+       let start=0;
+       while(true){
+         const {value,done}=await reader.read();
+         if(done)break;
+         arm();bytes.set(value,start);start+=value.length;update(i,start)
+       }
+       if(start!==expected)throw Error('incomplete');
+       return bytes
+     }catch(e){
+       cancel?.abort();
+       if(attempt===2)throw e;
+       await new Promise(r=>setTimeout(r,400*(attempt+1)))
+     }finally{clearTimeout(timer)}
+   }
+ }
+ async function start(){
+   const part=location.hash.slice(1);
+   if(!/^[A-Za-z0-9_-]{43}$/.test(part)){explain('Open the full link from your invitation.');return}
+   if(!window.crypto?.subtle){explain('Open the full HTTPS link in Safari or Chrome.');return}
+   const secret=Uint8Array.from(atob(part.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+   const key=await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['decrypt']);
+   secret.fill(0);
+   const text=new TextDecoder();
+   async function read(i){
+     const source=await get(i);
+     return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:source.subarray(0,12),additionalData:new TextEncoder().encode('in-orbit/'+i)},key,source.subarray(12)))
+   }
+   let html;
+   try{html=text.decode(await read(0))}catch(e){
+     if(e.name==='OperationError'){explain('Please open the original invitation link in full.');return}throw e
+   }
+   const files=new Map();
+   await Promise.all(packs.slice(1).map(async(_,idx)=>{
+     const data=await read(idx+1);
+     const end=4+new DataView(data.buffer).getUint32(0),items=JSON.parse(text.decode(data.subarray(4,end)));
+     let offset=end;
+     for(const [path,type,size] of items){
+       const blob=new Blob([data.subarray(offset,offset+size)],{type});offset+=size;
+       files.set(path,URL.createObjectURL(blob))
+     }
+     if(offset!==data.length)throw Error('assets')
+   }));
+   msg.textContent='IN ORBIT · 100%';
+   bar.style.transform='scaleX(1)';
+   window.orbitFiles=files;
+   document.open();document.write(html);document.close()
+ }
+ start().catch(()=>explain('The connection dropped. Tap to try again.',true))
+})();
+</script>
+</body>
+</html>
